@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global Knowledge Graph</title>
+<script src="https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1d1b;--muted:#6b6b66;--line:#e2e1dc;
+  --bp:#2f6fb0;--mf:#c2572b;--cc:#2e8a5a;--prot:#8a8a84;--edge:#c9c8c2;--accent:#1d1d1b}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#161615;--panel:#1f1f1d;--ink:#ecebe6;
+  --muted:#9d9c95;--line:#33332f;--bp:#6aa4dd;--mf:#e38a5f;--cc:#5fbf8c;--prot:#8d8d86;--edge:#44443f;--accent:#ecebe6}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+  font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:14px 16px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:17px;margin:0 0 6px}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--muted);font-size:13px}
+.stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+.tabs button,.bar button{font:inherit;padding:6px 12px;border:1px solid var(--line);background:var(--panel);
+  color:var(--ink);border-radius:6px;cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+input{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);min-width:0;width:220px;max-width:100%}
+.legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-left:auto}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+main{display:flex;height:calc(100% - 128px);min-height:420px}
+#graph{flex:1;min-width:0}
+aside{width:300px;border-left:1px solid var(--line);background:var(--panel);padding:14px;overflow:auto}
+aside h2{font-size:14px;margin:0 0 8px}
+aside .note{color:var(--muted);font-size:13px}
+aside ul{padding-left:18px;margin:6px 0}
+aside li{margin:2px 0}
+code{font-size:12px}
+@media (max-width:760px){main{flex-direction:column;height:auto}#graph{height:70vh}aside{width:auto;border-left:0;border-top:1px solid var(--line)}.legend{margin-left:0}}
+</style></head><body>
+<header>
+  <h1>Global knowledge graph: Swiss-Prot protein → GO term</h1>
+  <div class="stats" id="stats"></div>
+</header>
+<div class="bar">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-ov" aria-selected="true">GO overview</button>
+    <button role="tab" id="t-sm" aria-selected="false">Protein sample</button>
+  </div>
+  <input id="q" placeholder="Find node (GO:… / UniProt / name)">
+  <button id="fit">Fit</button>
+  <button id="phys">Pause physics</button>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--bp)"></i>Biological process</span>
+    <span><i class="dot" style="background:var(--mf)"></i>Molecular function</span>
+    <span><i class="dot" style="background:var(--cc)"></i>Cellular component</span>
+    <span id="lg-prot"><i class="dot" style="background:var(--prot)"></i>Protein</span>
+  </div>
+</div>
+<main><div id="graph"></div><aside id="info"></aside></main>
+<script>
+/*__DATA__*/
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const nsColor = ns => css(ns==="BP"?"--bp":ns==="MF"?"--mf":ns==="CC"?"--cc":"--prot");
+const fmt = n => n.toLocaleString();
+const S = DATA.stats;
+document.getElementById("stats").innerHTML =
+  `<span><b>${fmt(S.proteins)}</b> proteins</span><span><b>${fmt(S.proteins_with_go)}</b> with GO</span>`+
+  `<span><b>${fmt(S.go_terms)}</b> GO terms</span><span><b>${fmt(S.edges)}</b> HAS_GO_TERM edges</span>`;
+
+let network, physicsOn = true, view = "ov", byId = {};
+const info = document.getElementById("info");
+
+function defaultInfo(){
+  info.innerHTML = view==="ov"
+    ? `<h2>GO overview</h2><p class="note">The ${DATA.overview.nodes.length} most-annotated GO terms. Node size = number of proteins carrying the term.
+       Links join terms that are often annotated on the same proteins; the ${DATA.overview.edges.length} strongest (by Jaccard overlap) are shown. Thicker = more shared proteins.</p>
+       <p class="note">Click a node for details.</p>`
+    : `<h2>Protein sample</h2><p class="note">${DATA.sample.nodes.filter(n=>n.type==="protein").length} randomly sampled proteins with <i>all</i> their real
+       HAS_GO_TERM edges (${DATA.sample.edges.length} edges). GO terms shared by several sampled proteins form the hubs.</p><p class="note">Click a node for details.</p>`;
+}
+
+function build(){
+  byId = {};
+  const edgeCol = css("--edge"), ink = css("--ink");
+  let nodes, edges;
+  if(view==="ov"){
+    const maxDeg = Math.max(...DATA.overview.nodes.map(n=>n.deg));
+    nodes = DATA.overview.nodes.map(n=>{byId[n.id]=n; return {id:n.id,
+      label:(n.name||n.id).length>28?(n.name||n.id).slice(0,26)+"…":(n.name||n.id),
+      title:`${n.id}\n${n.name}\n${fmt(n.deg)} proteins`,
+      value:n.deg, color:nsColor(n.ns), font:{color:ink,size:11}}});
+    const maxW = Math.max(...DATA.overview.edges.map(e=>e.w));
+    edges = DATA.overview.edges.map(e=>({from:e.s,to:e.t,
+      width:0.5+4*Math.sqrt(e.w/maxW), color:{color:edgeCol,opacity:.7},
+      title:`${fmt(e.w)} shared proteins · Jaccard ${e.j}`}));
+  } else {
+    nodes = DATA.sample.nodes.map(n=>{byId[n.id]=n; return n.type==="protein"
+      ? {id:n.id,label:n.id,shape:"dot",size:6,color:css("--prot"),font:{color:ink,size:9},title:`${n.id}\nprotein · ${n.len} aa`}
+      : {id:n.id,label:"",shape:"dot",size:4+Math.min(10,Math.log10(n.deg+1)*2),color:nsColor(n.ns),
+         title:`${n.id}\n${n.name}\n${fmt(n.deg)} proteins globally`}});
+    edges = DATA.sample.edges.map(e=>({from:e.s,to:e.t,color:{color:edgeCol,opacity:.6},width:.6,arrows:{to:{enabled:true,scaleFactor:.3}}}));
+  }
+  const opts = {nodes:{shape:"dot",scaling:{min:6,max:40},borderWidth:0},
+    edges:{smooth:false},interaction:{hover:true,tooltipDelay:120},
+    physics:{solver:"forceAtlas2Based",forceAtlas2Based:{gravitationalConstant:view==="ov"?-60:-30,springLength:view==="ov"?120:40},
+      stabilization:{iterations:250}}};
+  if(network) network.destroy();
+  network = new vis.Network(document.getElementById("graph"),{nodes:new vis.DataSet(nodes),edges:new vis.DataSet(edges)},opts);
+  physicsOn = true; document.getElementById("phys").textContent="Pause physics";
+  network.on("click", p=>{ if(p.nodes.length) showNode(p.nodes[0]); else defaultInfo(); });
+  document.getElementById("lg-prot").style.display = view==="ov"?"none":"";
+  defaultInfo();
+}
+
+function showNode(id){
+  const n = byId[id]; if(!n) return;
+  const nb = network.getConnectedNodes(id).map(x=>byId[x]).filter(Boolean);
+  const ref = n.id.startsWith("GO:")
+    ? `https://www.ebi.ac.uk/QuickGO/term/${n.id}` : `https://www.uniprot.org/uniprotkb/${n.id}`;
+  const label = x => x.id.startsWith("GO:") ? `<code>${x.id}</code> ${x.name||""}` : `<code>${x.id}</code>`;
+  info.innerHTML = `<h2>${n.id.startsWith("GO:")?(n.name||n.id):n.id}</h2>
+    <p class="note"><code>${n.id}</code>${n.ns?` · ${n.ns}`:""}${n.deg!=null?` · ${fmt(n.deg)} proteins globally`:""}${n.len!=null?` · ${n.len} aa`:""}</p>
+    <p><a href="${ref}" target="_blank" rel="noopener">Open in ${n.id.startsWith("GO:")?"QuickGO":"UniProt"} ↗</a></p>
+    <p class="note">${nb.length} neighbours in this view:</p><ul>${nb.slice(0,60).map(x=>`<li>${label(x)}</li>`).join("")}</ul>`;
+}
+
+function setView(v){
+  view = v;
+  document.getElementById("t-ov").setAttribute("aria-selected", v==="ov");
+  document.getElementById("t-sm").setAttribute("aria-selected", v==="sm");
+  build();
+}
+document.getElementById("t-ov").onclick = ()=>setView("ov");
+document.getElementById("t-sm").onclick = ()=>setView("sm");
+document.getElementById("fit").onclick = ()=>network.fit({animation:true});
+document.getElementById("phys").onclick = e=>{physicsOn=!physicsOn;network.setOptions({physics:{enabled:physicsOn}});
+  e.target.textContent = physicsOn?"Pause physics":"Resume physics";};
+document.getElementById("q").addEventListener("keydown", e=>{
+  if(e.key!=="Enter") return;
+  const q = e.target.value.trim().toLowerCase(); if(!q) return;
+  const hit = Object.values(byId).find(n=>n.id.toLowerCase()===q) ||
+              Object.values(byId).find(n=>n.id.toLowerCase().includes(q)||(n.name||"").toLowerCase().includes(q));
+  if(!hit){ e.target.style.borderColor="var(--mf)"; return; }
+  e.target.style.borderColor="";
+  network.selectNodes([hit.id]); network.focus(hit.id,{scale:1.4,animation:true}); showNode(hit.id);
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", build);
+build();
+</script></body></html>

@@ -1,0 +1,14 @@
+# Generated data (regenerate with kg_build/, or download from the GitHub Release)
+kg_build/nodes.json
+kg_build/edges.json
+kg_build/nodes.csv
+kg_build/edges.csv
+kg_build/go-basic.obo
+neo4j_docker/import/*
+neo4j_docker/backups/*
+neo4j_docker/images/*
+!neo4j_docker/*/.gitkeep
+swissprot_full.tsv
+*.dump
+*.tar.gz
+__pycache__/
