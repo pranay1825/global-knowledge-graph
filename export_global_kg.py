@@ -25,7 +25,7 @@ import os
 import random
 import sys
 
-INPUT_FILE = sys.argv[1] if len(sys.argv) > 1 else "../swissprot_full.tsv"
+INPUT_FILE = sys.argv[1] if len(sys.argv) > 1 else "../Server_files/Peptide_llm/Step 1 - Data Download/swissprot_full.tsv"
 OBO_FILE = "go-basic.obo"
 
 TOP_GO_TERMS = 150       # nodes in the GO overview

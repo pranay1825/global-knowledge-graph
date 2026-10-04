@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Convert nodes.csv / edges.csv into neo4j-admin bulk-import CSVs (../neo4j_docker/import/)."""
+"""Convert nodes.csv / edges.csv into neo4j-admin bulk-import CSVs (neo4j_import/)."""
 import csv, os
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "neo4j_docker", "import")
+OUT = "neo4j_import"
 os.makedirs(OUT, exist_ok=True)
 
 with open("nodes.csv", encoding="utf-8", newline="") as f, \

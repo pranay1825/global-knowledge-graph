@@ -28,7 +28,7 @@ WHERE THE DATABASE LIVES
   Use 4_backup.bat to get a copy onto Windows.
 
 FROM A WSL TERMINAL
-  cd /mnt/c/Users/prana/Documents/LLM/neo4j_docker
+  cd /mnt/c/Users/prana/Documents/LLM/knowledge_graph_global/neo4j_docker
   ./neo4j.sh {start|stop|restart|status|logs|open|shell|backup|restore [file]|rebuild}
 
 ON ANOTHER MACHINE (with Docker in WSL or Linux)

@@ -1,9 +1,10 @@
-# Generated data (regenerate with kg_build/, or download from the GitHub Release)
-kg_build/nodes.json
-kg_build/edges.json
-kg_build/nodes.csv
-kg_build/edges.csv
-kg_build/go-basic.obo
+# Generated data (regenerate with the scripts here, or download from the GitHub Release)
+nodes.json
+edges.json
+nodes.csv
+edges.csv
+go-basic.obo
+neo4j_import/
 neo4j_docker/import/*
 neo4j_docker/backups/*
 neo4j_docker/images/*
@@ -12,3 +13,8 @@ swissprot_full.tsv
 *.dump
 *.tar.gz
 __pycache__/
+# KEGG (add_kegg.py output): local use only, KEGG data may not be redistributed
+kegg_import/
+*kegg*.sqlite
+# Folder bookkeeping
+_merge_log.tsv
