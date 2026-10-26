@@ -17,6 +17,12 @@ if [ -f neo4j_import/supports.csv ]; then
   LIT=(--nodes=/import/papers.csv --relationships=/import/supports.csv)
 fi
 
+# GO hierarchy (add_go_hierarchy.py): ancestor-only GOTerm nodes and IS_A / PART_OF edges, when present
+GOH=()
+if [ -f neo4j_import/go_parents.csv ]; then
+  GOH=(--nodes=/import/go_ancestor_terms.csv --relationships=/import/go_parents.csv)
+fi
+
 # KEGG (add_kegg.py, local use only): KO and Pathway nodes, when present
 KEGG=() KEGG_MOUNT=()
 if [ -f kegg_import/in_ortholog.csv ]; then
@@ -29,7 +35,7 @@ echo "Importing (fresh database)..."
 docker run --rm -v "$DATA":/data -v "$PWD/neo4j_import":/import "${KEGG_MOUNT[@]}" $IMG \
   neo4j-admin database import full neo4j --overwrite-destination \
   --nodes=/import/proteins.csv --nodes=/import/go_terms.csv \
-  --relationships=/import/has_go_term.csv "${LIT[@]}" "${KEGG[@]}"
+  --relationships=/import/has_go_term.csv "${LIT[@]}" "${GOH[@]}" "${KEGG[@]}"
 
 echo "Starting server..."
 docker run -d --name neo4j-kg --restart unless-stopped \
@@ -49,6 +55,21 @@ docker exec neo4j-kg cypher-shell -u neo4j -p $PW \
    CREATE CONSTRAINT ko_id IF NOT EXISTS FOR (k:KO) REQUIRE k.ko_id IS UNIQUE;
    CREATE CONSTRAINT map_id IF NOT EXISTS FOR (m:Pathway) REQUIRE m.map_id IS UNIQUE;
    CREATE INDEX pathway_name IF NOT EXISTS FOR (m:Pathway) ON (m.name);"
+# GO hierarchy: each term's propagated protein count, obsolete flag and definition (properties, set after import)
+if [ -f neo4j_import/go_term_stats.csv ]; then
+  docker cp neo4j_import/go_term_stats.csv neo4j-kg:/var/lib/neo4j/import/
+  docker exec neo4j-kg cypher-shell -u neo4j -p $PW \
+    "LOAD CSV WITH HEADERS FROM 'file:///go_term_stats.csv' AS row
+     CALL (row) { MATCH (g:GOTerm {go_id: row.go_id})
+       SET g.propagated_count = toInteger(row.propagated_count), g.obsolete = row.obsolete = 'true',
+           g.definition = row.definition }
+     IN TRANSACTIONS OF 20000 ROWS;"
+fi
+# KofamScan-predicted KOs (add_kofam_predictions.py, local use only): IN_ORTHOLOG {source: 'kofam'} edges and counts
+if [ -f kegg_import/kofam_in_ortholog.csv ] && [ ${#KEGG[@]} -gt 0 ]; then
+  for f in kegg_import/kofam_*.csv; do docker cp "$f" neo4j-kg:/var/lib/neo4j/import/; done
+  docker exec -i neo4j-kg cypher-shell -u neo4j -p $PW < load_kofam_predictions.cypher
+fi
 docker exec neo4j-kg cypher-shell -u neo4j -p $PW \
   "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n;"
 echo "Ready: http://localhost:7474  (user neo4j / $PW)"
